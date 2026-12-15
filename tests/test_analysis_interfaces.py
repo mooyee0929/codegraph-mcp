@@ -54,7 +54,6 @@ def shop(tmp_path: Path) -> Path:
     return target
 
 
-
 async def _call(shop: Path, name: str, args: dict[str, object]) -> object:
     server = build_server(shop, tools=frozenset({name}))
     payload: object = await call_json(server, name, args)

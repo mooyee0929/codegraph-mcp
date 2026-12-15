@@ -114,8 +114,11 @@ async def test_mcp_cypher_tools(repo: Path) -> None:
     assert {"run_cypher", "get_graph_schema"} <= names
     await server.call_tool("index_repository_tool", {})
 
-    result = await call_json(server, "run_cypher",
-                {"query": "MATCH (m:Module) RETURN count(*) AS modules"},)
+    result = await call_json(
+        server,
+        "run_cypher",
+        {"query": "MATCH (m:Module) RETURN count(*) AS modules"},
+    )
     assert result["rows"] == [[8]]
 
     error = await call_json(server, "run_cypher", {"query": "MATCH (n) SET n.x = 1 RETURN n"})
@@ -131,4 +134,3 @@ async def test_mcp_cypher_tools(repo: Path) -> None:
     schema = await call_json(server, "get_graph_schema", {})
     assert schema["node_labels"]["Function"] == 7
     assert any(p["pattern"] == "(Class)-[:INHERITS]->(Class)" for p in schema["patterns"])
-

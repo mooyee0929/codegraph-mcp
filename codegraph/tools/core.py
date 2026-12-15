@@ -139,9 +139,7 @@ def symbol_payload(
     if "callers" in include:
         payload["callers"] = [call_site(e, e.src) for e in store.edges_to(node.qname, "calls")]
     if "callees" in include:
-        payload["callees"] = [
-            call_site(e, e.dst) for e in store.edges_from(node.qname, "calls")
-        ]
+        payload["callees"] = [call_site(e, e.dst) for e in store.edges_from(node.qname, "calls")]
     if "tests" in include:
         payload["tests"] = sorted({e.src for e in store.edges_to(node.qname, "tests")})
     if "edges" in include:

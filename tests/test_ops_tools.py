@@ -35,7 +35,6 @@ def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "fake-home"))
 
 
-
 async def _call(repo: Path, name: str, arguments: dict[str, object]) -> object:
     server = build_server(repo)
     payload: object = await call_json(server, name, arguments)
@@ -101,16 +100,22 @@ async def test_document_tools(repo: Path) -> None:
     server = build_server(repo)
     await server.call_tool("index_repository_tool", {})
 
-    created = await call_json(server, "manage_adr",
-                {"action": "create", "title": "Use SQLite", "decision": "One file."},)
+    created = await call_json(
+        server,
+        "manage_adr",
+        {"action": "create", "title": "Use SQLite", "decision": "One file."},
+    )
     assert created["created"]["path"] == "docs/adr/0001-use-sqlite.md"
     got = await call_json(server, "manage_adr", {"action": "get", "number": 1})
     assert got["decision"] == "One file." and got["status"] == "Proposed"
     bad = await call_json(server, "manage_adr", {"action": "get"})
     assert "error" in bad
 
-    saved = await call_json(server, "save_note",
-                {"question": "who calls charge", "answer": "test_charge", "qnames": ["charge"]},)
+    saved = await call_json(
+        server,
+        "save_note",
+        {"question": "who calls charge", "answer": "test_charge", "qnames": ["charge"]},
+    )
     assert saved["saved"]["path"].startswith(".codegraph/notes/")
     found = await call_json(server, "search_notes", {"query": "charge"})
     assert found[0]["question"] == "who calls charge"

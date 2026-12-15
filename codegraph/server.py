@@ -249,9 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"not a directory: {args.root}", file=sys.stderr)
         return 2
     try:
-        server = build_server(
-            args.root, tools=parse_tool_filter(args.tools), profile=args.profile
-        )
+        server = build_server(args.root, tools=parse_tool_filter(args.tools), profile=args.profile)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2

@@ -28,7 +28,6 @@ class WordEncoder:
         return [[float("invoice" in t.lower()), float("handler" in t.lower()), 0.1] for t in texts]
 
 
-
 async def _call(repo: Path, name: str, args: dict[str, object]) -> dict[str, object]:
     server = build_server(repo)
     payload = await call_json(server, name, args)

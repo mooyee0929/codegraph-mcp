@@ -59,4 +59,3 @@ async def test_mcp_tools(repo: Path) -> None:
 
     missing = await call_json(server, "get_node", {"target": "nope"})
     assert "error" in missing
-

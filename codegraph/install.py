@@ -73,9 +73,7 @@ class ClientConfig:
 
 CLIENT_CONFIGS: dict[Client, ClientConfig] = {
     "cursor": ClientConfig(".cursor/mcp.json", "mcpServers", "absolute"),
-    "vscode": ClientConfig(
-        ".vscode/mcp.json", "servers", "${workspaceFolder}", stdio_type=True
-    ),
+    "vscode": ClientConfig(".vscode/mcp.json", "servers", "${workspaceFolder}", stdio_type=True),
     "gemini": ClientConfig(".gemini/settings.json", "mcpServers", "absolute"),
 }
 """Config-file clients. Cursor and Gemini CLI get the absolute repository path because

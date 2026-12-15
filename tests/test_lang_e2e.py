@@ -131,7 +131,6 @@ def test_inventory_on_mixed_repo(shop: Path) -> None:
         assert deployment.required_by == ("resource:k8s/Service/api",)
 
 
-
 async def test_mcp_tools(shop: Path) -> None:
     with GraphStore.open(shop) as store:
         _index(shop, store)
