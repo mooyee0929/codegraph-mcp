@@ -59,3 +59,17 @@ async def test_mcp_tools(repo: Path) -> None:
 
     missing = await call_json(server, "get_node", {"target": "nope"})
     assert "error" in missing
+
+
+def test_serve_forwards_profile_and_tools(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+
+    def fake_main(argv: list[str]) -> int:
+        seen.append(argv)
+        return 0
+
+    monkeypatch.setattr("codegraph.server.main", fake_main)
+    assert main(["--root", str(repo), "serve", "--profile", "full", "--tools", "search"]) == 0
+    assert main(["--root", str(repo), "serve"]) == 0
+    assert seen[0][-4:] == ["--profile", "full", "--tools", "search"]
+    assert "--profile" not in seen[1]
