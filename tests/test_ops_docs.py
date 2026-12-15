@@ -14,8 +14,10 @@ from pathlib import Path
 import pytest
 
 from codegraph import adr, notes
+from codegraph.agent_guide import _first_sentence
 from codegraph.analysis.common import ensure_tables
 from codegraph.analysis.communities import DDL as COMMUNITY_DDL
+from codegraph.cli import main
 from codegraph.exports import (
     ExportError,
     community_membership,
@@ -26,6 +28,7 @@ from codegraph.exports import (
 from codegraph.indexer import index_repository
 from codegraph.models import Node
 from codegraph.store import GraphStore
+from codegraph.tools import CORE_TOOLS
 from codegraph.visualize import (
     UiApp,
     VisualizeError,
@@ -353,3 +356,27 @@ def test_ui_server_serves_loopback_only(repo: Path, store: GraphStore) -> None:
         server.shutdown()
         server.server_close()
         thread.join(10)
+
+
+def test_agents_md_lists_every_core_tool_with_its_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--root", str(tmp_path), "agents-md"]) == 0
+    text = capsys.readouterr().out
+    assert text.startswith("## Code graph (codegraph)")
+    for name in CORE_TOOLS:
+        assert f"| `{name}` |" in text
+    assert "`codegraph show TARGET --json`" in text
+    assert "| `impact` | What could break: one symbol's blast radius" in text
+
+
+def test_agents_md_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--root", str(tmp_path), "agents-md", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert "| `search` |" in payload["markdown"]
+
+
+def test_first_sentence() -> None:
+    assert _first_sentence("One thing. Two\n things.") == "One thing."
+    assert _first_sentence("No full stop") == "No full stop"
+    assert _first_sentence("Version 1.2 ships. Next") == "Version 1.2 ships."

@@ -12,7 +12,7 @@ from __future__ import annotations
 _PREAMBLE = (
     "Use the codegraph MCP tools before reading files; they return exact path:line "
     "locations for a few hundred tokens. If a tool named below is not in your tool "
-    "list, skip that step and continue.\n\n"
+    "list (the server runs --profile core by default), skip that step and continue.\n\n"
 )
 
 
@@ -26,11 +26,11 @@ def review_changes(base: str = "") -> str:
     return _steps(
         "Review the current changes",
         [
-            f"`detect_changes_tool` with {scope}: the risk-ranked symbols the diff touches.",
-            "`get_change_impact` for the same diff, or `get_impact_radius` on each of the "
-            "top three symbols by risk, to see who depends on them.",
-            "`get_affected_flows` to list the execution flows the change passes through.",
-            "`get_review_context` on the highest-risk qnames for source, callers and tests.",
+            f"`impact` with {scope}: risk-ranked changed symbols, affected flows, "
+            "communities touched and untested changes.",
+            "`get_symbol` on the three riskiest symbols for their source, callers and tests.",
+            "`impact` with target=<qname> on any changed symbol with many callers.",
+            "`traverse` with direction=in and depth=2 when a caller chain needs checking.",
             "`search_notes` with the changed symbol names, in case an earlier answer applies.",
         ],
         "Report: what changed, the riskiest symbols and why, callers or flows that may "
@@ -42,12 +42,12 @@ def architecture_map() -> str:
     return _steps(
         "Map the architecture",
         [
-            "`get_architecture` (or `get_architecture_overview`) for languages, packages, "
-            "hubs and entry points.",
+            "`architecture` with detail=full for languages, layers, hubs, entry points, "
+            "routes and communities.",
             "`list_communities` to see how the code clusters into subsystems.",
-            "`trace_path` between the main entry points and the hubs they reach.",
+            "`traverse` with to=<hub> from the main entry points to see how they connect.",
+            "`list_routes` and `list_channels` for the service boundaries.",
             "`manage_adr` with action=list to read the recorded decisions.",
-            "`generate_wiki` if a browsable per-module write-up would help.",
         ],
         "Produce a short overview: the subsystems, how they depend on each other, the "
         "entry points, and a Mermaid diagram of communities with the main dependencies.",
@@ -60,11 +60,12 @@ def debug_issue(description: str = "") -> str:
         f"Debug: {issue}",
         [
             "`search_notes` with the symptom, in case this was answered before.",
-            "`semantic_search_nodes` (or `search_graph`) with keywords from the description "
+            "`get_minimal_context` with task=<the description> for a starting bundle.",
+            "`search` with keywords from the description (mode=code for an error message) "
             "to find candidate symbols.",
-            "`trace_path` from the entry point that shows the symptom to each candidate.",
-            "`get_review_context` on the two or three most likely culprits.",
-            "`get_impact_radius` on the culprit before proposing a fix.",
+            "`traverse` with to=<candidate> from the entry point that shows the symptom.",
+            "`get_symbol` on the two or three most likely culprits.",
+            "`impact` with target=<culprit> before proposing a fix.",
             "`save_note` with the question, the root cause and the qnames involved.",
         ],
         "Report the most likely root cause with path:line evidence, the fix, and what "
@@ -77,10 +78,11 @@ def onboard_developer() -> str:
         "Onboard a new developer",
         [
             "`graph_status` for the size of the codebase.",
-            "`get_architecture` (or `get_architecture_overview`) for the 30-second model.",
+            "`architecture` for the 30-second model, then detail=full for the subsystems.",
             "`list_communities` and present them as a table of subsystem, size, key modules.",
             "`manage_adr` with action=list for the decisions behind the current shape.",
-            "`run_cypher` or `search_graph` to answer follow-up questions precisely.",
+            "`run_cypher` (after `get_graph_schema`) or `search` to answer follow-up "
+            "questions precisely.",
         ],
         "Give a guided tour: where to start reading, the three most important flows, "
         "the hubs to be careful with, and where the tests live.",
@@ -91,10 +93,10 @@ def pre_merge_check(base: str = "main") -> str:
     return _steps(
         f"Pre-merge check against {base}",
         [
-            f"`detect_changes_tool` with base={base!r} for the risk-ranked changed symbols.",
-            "`get_change_impact` for the blast radius of the whole change.",
-            "`get_affected_flows` for the execution flows the change touches.",
-            "`get_impact_radius` on any changed symbol with five or more callers.",
+            f"`impact` with base={base!r} for the risk-ranked changed symbols, affected "
+            "flows and an overall risk level.",
+            "`impact` with target=<qname> on any changed symbol with five or more callers.",
+            "`get_symbol` on high-risk symbols that have no covering tests.",
             "`suggest_refactorings` to spot new dead code, duplicates or oversized functions.",
         ],
         "Answer GO or NO-GO with a one-sentence reason, then list the required "

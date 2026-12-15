@@ -12,34 +12,34 @@ from mcp.server.mcpserver import MCPServer
 
 from codegraph.parsers import inventory
 from codegraph.store import StoreError
-from codegraph.tools import ToolContext, dump
+from codegraph.tools import ToolContext, fail, tool
 
 
 def register(server: MCPServer[None], ctx: ToolContext) -> None:
-    @server.tool()
-    def list_languages(indexed_only: bool = False) -> str:
+    @tool(server)
+    def list_languages(indexed_only: bool = False) -> object:
         """Supported languages with their file suffixes/names and how many files of each
         the index holds. indexed_only=true hides languages with no indexed files."""
         try:
             with ctx.open_store() as store:
                 rows = inventory.language_inventory(store, indexed_only=indexed_only)
         except StoreError as exc:
-            return dump({"error": str(exc)})
-        return dump({"languages": rows, "total_files": sum(r.files for r in rows)})
+            fail(str(exc))
+        return {"languages": rows, "total_files": sum(r.files for r in rows)}
 
-    @server.tool()
-    def list_resources(resource_type: str | None = None) -> str:
+    @tool(server)
+    def list_resources(resource_type: str | None = None) -> object:
         """Infrastructure resources (Dockerfile stages, compose services, Kubernetes objects,
         Terraform blocks) with their depends_on edges. resource_type filters by type
         prefix, e.g. "k8s", "k8s/Deployment", "compose", "terraform/aws_s3_bucket"."""
         if resource_type is not None and not resource_type.strip():
-            return dump({"error": "resource_type must not be blank"})
+            fail("resource_type must not be blank")
         try:
             with ctx.open_store() as store:
                 rows = inventory.list_resources(store, resource_type)
         except StoreError as exc:
-            return dump({"error": str(exc)})
-        return dump({"resources": rows, "count": len(rows)})
+            fail(str(exc))
+        return {"resources": rows, "count": len(rows)}
 
 
 __all__ = ["register"]

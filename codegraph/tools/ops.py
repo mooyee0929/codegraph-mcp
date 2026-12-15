@@ -12,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from codegraph import registry, snapshot
 from codegraph.registry import RegistryError, RepoStatus
 from codegraph.store import StoreError
-from codegraph.tools import ToolContext, dump, node_summary
+from codegraph.tools import ToolContext, fail, node_summary, tool
 
 
 def status_dict(status: RepoStatus) -> dict[str, object]:
@@ -26,22 +26,20 @@ def _entries() -> list[registry.RepoEntry]:
 
 
 def register(server: MCPServer[None], ctx: ToolContext) -> None:
-    @server.tool()
-    def list_repos() -> str:
+    @tool(server)
+    def list_repos() -> object:
         """Registered repositories with file/node/edge counts and last-indexed time."""
         try:
             entries = _entries()
         except RegistryError as exc:
-            return dump({"error": str(exc)})
-        return dump(
-            {
-                "registry": str(registry.registry_path()),
-                "repos": [status_dict(registry.repo_status(e)) for e in entries],
-            }
-        )
+            fail(str(exc))
+        return {
+            "registry": str(registry.registry_path()),
+            "repos": [status_dict(registry.repo_status(e)) for e in entries],
+        }
 
-    @server.tool()
-    def register_repo(path: str = "", name: str = "") -> str:
+    @tool(server, read_only=False)
+    def register_repo(path: str = "", name: str = "") -> object:
         """Add a repository to the shared registry (default: the one this server serves).
         Re-registering a path renames it."""
         root = Path(path).expanduser() if path else ctx.root
@@ -49,76 +47,74 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
         try:
             entry = registry.register_repo(registry.registry_path(), root, name or None)
         except RegistryError as exc:
-            return dump({"error": str(exc)})
-        return dump({"registered": entry, "status": status_dict(registry.repo_status(entry))})
+            fail(str(exc))
+        return {"registered": entry, "status": status_dict(registry.repo_status(entry))}
 
-    @server.tool()
-    def cross_repo_search(query: str, limit: int = 20) -> str:
+    @tool(server)
+    def cross_repo_search(query: str, limit: int = 20) -> object:
         """Full-text symbol search across every registered repository's graph."""
         try:
             hits = registry.cross_repo_search(_entries(), query, limit=limit)
         except RegistryError as exc:
-            return dump({"error": str(exc)})
-        return dump([{"repo": h.repo, "score": h.score, **node_summary(h.node)} for h in hits])
+            fail(str(exc))
+        return [{"repo": h.repo, "score": h.score, **node_summary(h.node)} for h in hits]
 
-    @server.tool()
-    def cross_repo_links(repo: str = "", min_confidence: float = 0.5) -> str:
+    @tool(server)
+    def cross_repo_links(repo: str = "", min_confidence: float = 0.5) -> object:
         """Match each registered repo's unresolved outbound HTTP calls (http_calls edges to
         route qnames) to the routes another registered repo serves. Path parameters such
         as {id}, :id or <id> match any segment. repo limits the callers to one repo."""
         try:
             entries = _entries()
         except RegistryError as exc:
-            return dump({"error": str(exc)})
+            fail(str(exc))
         source = registry.find_repo(entries, repo) if repo else None
         if repo and source is None:
-            return dump({"error": f"no registered repo {repo!r}"})
+            fail(f"no registered repo {repo!r}")
         links = registry.cross_repo_links(
             entries, source=source.name if source else None, min_confidence=min_confidence
         )
-        return dump({"links": links, "count": len(links)})
+        return {"links": links, "count": len(links)}
 
-    @server.tool()
-    def delete_project(repo: str, confirm: bool = False) -> str:
+    @tool(server, read_only=False, destructive=True)
+    def delete_project(repo: str, confirm: bool = False) -> object:
         """Delete a registered repo's graph database (.codegraph/graph.db and its WAL files).
         Without confirm=true nothing is deleted and the files are only listed."""
         try:
             entry = registry.find_repo(_entries(), repo)
         except RegistryError as exc:
-            return dump({"error": str(exc)})
+            fail(str(exc))
         if entry is None:
-            return dump({"error": f"no registered repo {repo!r}"})
+            fail(f"no registered repo {repo!r}")
         result = registry.delete_project_db(entry, confirm=confirm)
         if not confirm:
-            return dump(
-                {
-                    "confirm_required": True,
-                    "would_delete": result.files,
-                    "hint": "call again with confirm=true to delete these files",
-                }
-            )
-        return dump(result)
+            return {
+                "confirm_required": True,
+                "would_delete": result.files,
+                "hint": "call again with confirm=true to delete these files",
+            }
+        return result
 
-    @server.tool()
-    def export_snapshot() -> str:
+    @tool(server, read_only=False)
+    def export_snapshot() -> object:
         """Write .codegraph/graph.db.gz, a compressed copy of the graph to commit for the team,
         and add its merge rule to .gitattributes on first export."""
         try:
             with ctx.open_store() as store:
                 result = snapshot.export_snapshot(ctx.root, store)
         except (snapshot.SnapshotError, StoreError, sqlite3.Error) as exc:
-            return dump({"error": str(exc)})
-        return dump(result)
+            fail(str(exc))
+        return result
 
-    @server.tool()
-    def import_snapshot() -> str:
+    @tool(server, read_only=False, destructive=True)
+    def import_snapshot() -> object:
         """Restore the graph from .codegraph/graph.db.gz after an integrity and schema check,
         then index whatever changed since the snapshot."""
         try:
             result = snapshot.import_snapshot(ctx.root)
         except (snapshot.SnapshotError, StoreError, sqlite3.Error) as exc:
-            return dump({"error": str(exc)})
-        return dump({**asdict(result), "summary": result.index.summary()})
+            fail(str(exc))
+        return {**asdict(result), "summary": result.index.summary()}
 
 
 __all__ = ["register", "status_dict"]

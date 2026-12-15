@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
+from mcp_helpers import call_json
 
 from codegraph.cli import main
 from codegraph.indexer import index_repository
@@ -130,12 +131,6 @@ def test_inventory_on_mixed_repo(shop: Path) -> None:
         assert deployment.required_by == ("resource:k8s/Service/api",)
 
 
-def _text(result: object) -> str:
-    blocks = getattr(result, "content", None)
-    assert isinstance(blocks, list), f"unexpected tool result: {result!r}"
-    return "".join(str(getattr(block, "text", "")) for block in blocks)
-
-
 async def test_mcp_tools(shop: Path) -> None:
     with GraphStore.open(shop) as store:
         _index(shop, store)
@@ -143,23 +138,21 @@ async def test_mcp_tools(shop: Path) -> None:
     names = {t.name for t in await server.list_tools()}
     assert {"list_languages", "list_resources"} <= names
 
-    languages = json.loads(_text(await server.call_tool("list_languages", {})))
+    languages = await call_json(server, "list_languages", {})
     by_name = {row["language"]: row for row in languages["languages"]}
     assert by_name["go"]["files"] == 4
     assert by_name["haskell"]["files"] == 0
     assert languages["total_files"] == len(FILES) - 1
 
-    indexed = json.loads(_text(await server.call_tool("list_languages", {"indexed_only": True})))
+    indexed = await call_json(server, "list_languages", {"indexed_only": True})
     assert all(row["files"] > 0 for row in indexed["languages"])
 
-    found = json.loads(
-        _text(await server.call_tool("list_resources", {"resource_type": "k8s/Service"}))
-    )
+    found = await call_json(server, "list_resources", {"resource_type": "k8s/Service"})
     assert found["count"] == 1
     [service] = found["resources"]
     assert service["depends_on"][0]["qname"] == "resource:k8s/Deployment/api"
 
-    blank = json.loads(_text(await server.call_tool("list_resources", {"resource_type": " "})))
+    blank = await call_json(server, "list_resources", {"resource_type": " "})
     assert "error" in blank
 
 

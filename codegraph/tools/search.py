@@ -17,11 +17,11 @@ from codegraph.search.related import find_related as related_to
 from codegraph.search.snippet import SymbolNotFound, code_snippet
 from codegraph.search.structured import GraphQuery, SortKey, parse_kinds
 from codegraph.search.structured import search_graph as structured_search
-from codegraph.tools import ToolContext, dump
+from codegraph.tools import ToolContext, fail, tool, with_candidates
 
 
 def register(server: MCPServer[None], ctx: ToolContext) -> None:
-    @server.tool()
+    @tool(server)
     def search_graph(
         name_pattern: str | None = None,
         qname_pattern: str | None = None,
@@ -37,7 +37,7 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
         limit: int = 50,
         offset: int = 0,
         case_sensitive: bool = False,
-    ) -> str:
+    ) -> object:
         """Filter symbols by name/qname regex, kind (function, method, class, module,
         route, channel, resource, or Callable; comma-separated), file glob (fnmatch on the
         repo-relative path, e.g. 'src/api/*'), language, fan-in/fan-out bounds (distinct
@@ -63,10 +63,10 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
             with ctx.open_store() as store:
                 page = structured_search(store, query)
         except ValueError as exc:
-            return dump({"error": str(exc)})
-        return dump(page.as_dict())
+            fail(str(exc))
+        return page.as_dict()
 
-    @server.tool()
+    @tool(server)
     def search_code(
         pattern: str,
         regex: bool = False,
@@ -75,7 +75,7 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
         context: int = 0,
         max_per_file: int = 20,
         max_total: int = 200,
-    ) -> str:
+    ) -> object:
         """Grep the indexed source files (literal by default, regex=true for a Python
         regular expression). Every match names its enclosing symbol, so the qname can go
         straight to get_impact_radius or run_cypher. context adds lines before/after
@@ -94,11 +94,11 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
                     max_total=max_total,
                 )
         except ValueError as exc:
-            return dump({"error": str(exc)})
-        return dump(result.as_dict())
+            fail(str(exc))
+        return result.as_dict()
 
-    @server.tool()
-    def get_code_snippet(target: str, context: int = 0, max_lines: int = 200) -> str:
+    @tool(server)
+    def get_code_snippet(target: str, context: int = 0, max_lines: int = 200) -> object:
         """Source of one symbol with line numbers, by qname, unique bare name, suffix
         (Invoice.total) or path:line, plus its direct callers and covering tests.
         An ambiguous name returns the candidate qnames."""
@@ -108,15 +108,15 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
                     store, ctx.root, target, context=context, max_lines=max_lines
                 )
         except SymbolNotFound as exc:
-            return dump({"error": str(exc), "candidates": list(exc.candidates)})
+            fail(with_candidates(str(exc), exc.candidates))
         except ValueError as exc:
-            return dump({"error": str(exc)})
-        return dump(snippet.as_dict())
+            fail(str(exc))
+        return snippet.as_dict()
 
-    @server.tool()
+    @tool(server)
     def semantic_search_nodes(
         query: str, limit: int = 20, kind: str | None = None, model: str | None = None
-    ) -> str:
+    ) -> object:
         """Rank symbols for a natural-language or identifier query. Fuses BM25 and TF-IDF
         over split identifiers (parseHttpRequest matches 'http request'), SQLite FTS5,
         and stored embeddings when embed_graph has run and sentence-transformers is
@@ -130,14 +130,14 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
                     store, query, limit=limit, kinds=kinds or None, encoder=encoder
                 )
         except (ValueError, embeddings.EmbeddingsUnavailable) as exc:
-            return dump({"error": str(exc)})
+            fail(str(exc))
         payload = result.as_dict()
         if note:
             payload["notes"] = [*result.notes, note]
-        return dump(payload)
+        return payload
 
-    @server.tool()
-    def embed_graph(model: str | None = None, batch_size: int = 64) -> str:
+    @tool(server, read_only=False)
+    def embed_graph(model: str | None = None, batch_size: int = 64) -> object:
         """Compute embeddings for classes, functions, methods, routes and channels so
         semantic_search_nodes can match by meaning. Needs the optional extra
         (uv pip install 'codegraph-mcp[embeddings]'). Only nodes whose text or model
@@ -149,19 +149,17 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
             with ctx.open_store() as store:
                 stats = embeddings.embed_graph(store, encoder, batch_size=batch_size)
         except (ValueError, embeddings.EmbeddingsUnavailable) as exc:
-            return dump({"error": str(exc)})
-        return dump(
-            {
-                "model": stats.model,
-                "embedded": stats.embedded,
-                "unchanged": stats.unchanged,
-                "removed": stats.removed,
-                "total": stats.total,
-            }
-        )
+            fail(str(exc))
+        return {
+            "model": stats.model,
+            "embedded": stats.embedded,
+            "unchanged": stats.unchanged,
+            "removed": stats.removed,
+            "total": stats.total,
+        }
 
-    @server.tool()
-    def find_related(target: str, limit: int = 10, min_score: float = 0.0) -> str:
+    @tool(server)
+    def find_related(target: str, limit: int = 10, min_score: float = 0.0) -> object:
         """Symbols whose names, signatures and docstrings use the same words as target
         (TF-IDF cosine), best first. 'connected' marks pairs already linked by a structural
         edge; unconnected high scorers in other modules are possible duplicates or missing
@@ -171,10 +169,10 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
             with ctx.open_store() as store:
                 result = related_to(store, target, limit=limit, min_score=min_score)
         except SymbolNotFound as exc:
-            return dump({"error": str(exc), "candidates": list(exc.candidates)})
+            fail(with_candidates(str(exc), exc.candidates))
         except ValueError as exc:
-            return dump({"error": str(exc)})
-        return dump(result.as_dict())
+            fail(str(exc))
+        return result.as_dict()
 
 
 __all__ = ["register"]

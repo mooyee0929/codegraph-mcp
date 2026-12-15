@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from mcp_helpers import call_json, text_of
 
 from codegraph.cli import main
 from codegraph.server import build_server
@@ -45,27 +46,30 @@ async def test_mcp_tools(repo: Path) -> None:
     } <= names
 
     indexed = await server.call_tool("index_repository_tool", {})
-    assert "parsed" in _text(indexed)
+    assert "parsed" in text_of(indexed)
 
-    status = json.loads(_text(await server.call_tool("graph_status", {})))
+    status = await call_json(server, "graph_status", {})
     assert status["files"] == 8
 
-    result = json.loads(
-        _text(await server.call_tool("query_graph", {"pattern": "callers_of", "target": "charge"}))
-    )
+    result = await call_json(server, "query_graph", {"pattern": "callers_of", "target": "charge"})
     assert result["results"] == ["tests.test_billing.test_charge"]
 
-    impact = json.loads(
-        _text(await server.call_tool("get_impact_radius", {"target": "Invoice.rate"}))
-    )
+    impact = await call_json(server, "get_impact_radius", {"target": "Invoice.rate"})
     assert "pkg.billing.charge" in impact["transitive_callers"]
 
-    missing = json.loads(_text(await server.call_tool("get_node", {"target": "nope"})))
+    missing = await call_json(server, "get_node", {"target": "nope"})
     assert "error" in missing
 
 
-def _text(result: object) -> str:
-    """Concatenate the text blocks of a CallToolResult."""
-    blocks = getattr(result, "content", None)
-    assert isinstance(blocks, list), f"unexpected tool result: {result!r}"
-    return "".join(str(getattr(block, "text", "")) for block in blocks)
+def test_serve_forwards_profile_and_tools(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+
+    def fake_main(argv: list[str]) -> int:
+        seen.append(argv)
+        return 0
+
+    monkeypatch.setattr("codegraph.server.main", fake_main)
+    assert main(["--root", str(repo), "serve", "--profile", "full", "--tools", "search"]) == 0
+    assert main(["--root", str(repo), "serve"]) == 0
+    assert seen[0][-4:] == ["--profile", "full", "--tools", "search"]
+    assert "--profile" not in seen[1]

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from codegraph import adr, exports, notes, visualize, wiki
+from codegraph.agent_guide import agent_guide
 from codegraph.commands import AddCommand
 from codegraph.store import DB_DIRNAME, GraphStore
 
@@ -207,7 +208,17 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_agents_md(args: argparse.Namespace) -> int:
+    text = agent_guide(args.root)
+    if args.json:
+        _print_json({"markdown": text})
+    else:
+        print(text, end="")
+    return 0
+
+
 def register(add: AddCommand) -> None:
+    add("agents-md", cmd_agents_md, "print a codegraph briefing to paste into AGENTS.md")
     p = add("adr", cmd_adr, "architecture decision records under docs/adr")
     p.add_argument("action", choices=adr.ACTIONS)
     p.add_argument("number", nargs="?", type=int, help="ADR number for get/update/supersede")
