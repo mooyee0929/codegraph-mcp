@@ -153,8 +153,9 @@ def symbol_payload(
 def register(server: MCPServer[None], ctx: ToolContext) -> None:
     @tool(server, read_only=False)
     def index_repository(force: bool = False) -> object:
-        """Build or refresh the graph. Incremental (only changed files are re-parsed)
-        unless force=true. Run it first when graph_status reports zero files."""
+        """Build or refresh the graph after files change. Incremental (only changed
+        files are re-parsed) unless force=true. Run it first when graph_status reports
+        zero files."""
         return index_payload(ctx, force)
 
     @tool(server)
@@ -165,8 +166,9 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
         file_glob: str | None = None,
         limit: int = 20,
     ) -> object:
-        """Find code. mode=symbols ranks functions, classes, routes ... by words in their
-        names, signatures and docstrings ('retry payment' finds retryFailedPayment);
+        """Find symbols by meaning or name, or grep source lines. mode=symbols ranks
+        functions, classes, routes ... by words in their names, signatures and
+        docstrings ('retry payment' finds retryFailedPayment);
         name matches a regex against symbol names; code greps source lines (literal),
         code_regex the same with a Python regex, each hit naming its enclosing symbol.
         kind filters symbols (function, method, class, module, route, channel, resource,
@@ -199,10 +201,11 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
         to: str | None = None,
         max_nodes: int = 100,
     ) -> object:
-        """Walk the graph from a symbol. Defaults answer 'who calls this'. direction=in
-        follows edges into target (callers, importers, subclasses, tests), out follows
-        edges out of it (callees, imports), both does both; depth is hops (1-10).
-        relation=all walks every edge kind. With to, returns the call chains between
+        """Walk the graph from a symbol: callers, callees, importers, subclasses or tests
+        at any depth, or the call chain to another symbol. Defaults answer 'who calls
+        this'. direction=in follows edges into target (callers, importers, subclasses,
+        tests), out follows edges out of it (callees, imports), both does both; depth is
+        hops (1-10). relation=all walks every edge kind. With to, returns the call chains between
         target and to instead (relation must be calls, depth up to 5)."""
         if not 1 <= depth <= MAX_DEPTH:
             fail(f"depth must be between 1 and {MAX_DEPTH}")
@@ -234,7 +237,8 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
 
     @tool(server)
     def impact(target: str | None = None, base: str | None = None, depth: int = 3) -> object:
-        """What could break. With target: the symbol's direct and transitive callers,
+        """What could break: one symbol's blast radius, or the risk of the current diff.
+        With target: the symbol's direct and transitive callers,
         importers and covering tests up to depth hops. Without target: the current diff
         (working tree vs HEAD, or base...HEAD when base is given) as risk-ranked changed
         symbols, affected flows, communities touched, untested changes and an overall
@@ -259,7 +263,8 @@ def register(server: MCPServer[None], ctx: ToolContext) -> None:
 
     @tool(server)
     def architecture(detail: ArchitectureDetail = "overview", top: int = 10) -> object:
-        """The shape of the repository. overview: languages, top-level packages, hub
+        """The shape of the repository: languages, packages, hubs and entry points.
+        overview: languages, top-level packages, hub
         functions, entry points and external dependencies. full adds layers, routes,
         communities with their boundaries and churn hotspots (slower)."""
         if top < 1:

@@ -179,7 +179,10 @@ def _carry_out(plan: install.Plan, args: argparse.Namespace) -> int:
 def cmd_install(args: argparse.Namespace) -> int:
     command = tuple(args.command.split()) if args.command else ("codegraph-mcp",)
     try:
-        plan = install.plan_install(args.root, hooks=args.hooks, scope=args.scope, command=command)
+        clients = install.CLIENTS if "all" in (args.client or ()) else args.client or ("claude",)
+        plan = install.plan_install(
+            args.root, hooks=args.hooks, scope=args.scope, command=command, clients=clients
+        )
     except install.InstallError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -213,7 +216,13 @@ def register(add: AddCommand) -> None:
     p = add("snapshot", cmd_snapshot, "export or import .codegraph/graph.db.gz")
     p.add_argument("action", choices=("export", "import"))
 
-    p = add("install", cmd_install, "register the MCP server with Claude Code")
+    p = add("install", cmd_install, "register the MCP server with coding agents")
+    p.add_argument(
+        "--client",
+        action="append",
+        choices=(*install.CLIENTS, "all"),
+        help="agent to set up; repeat for several (default: claude)",
+    )
     p.add_argument("--hooks", action="store_true", help="also add a re-index PostToolUse hook")
     p.add_argument("--scope", choices=install.SCOPES, default="local", help="claude mcp scope")
     p.add_argument("--command", help="server command line (default: codegraph-mcp)")
