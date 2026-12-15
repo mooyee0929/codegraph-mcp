@@ -12,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from codegraph.cypher import CypherError, Limits, run_cypher
 from codegraph.cypher.schema import graph_schema
 from codegraph.cypher.vocab import EDGE_PROPERTIES, NODE_LABELS, NODE_PROPERTIES, REL_TYPES
-from codegraph.tools import ToolContext, dump
+from codegraph.tools import ToolContext, fail, tool
 
 MAX_ROWS = Limits().max_rows
 
@@ -31,24 +31,29 @@ CYPHER_HELP = (
 )
 
 
+def describe(exc: CypherError) -> str:
+    """The error with where it happened and the offending line marked, for an agent to fix."""
+    return f"{exc}\n{exc.excerpt}" if exc.excerpt else str(exc)
+
+
 def register(server: MCPServer[None], ctx: ToolContext) -> None:
-    @server.tool(name="run_cypher", description=CYPHER_HELP)
-    def run_cypher_tool(query: str, max_rows: int = 200) -> str:
+    @tool(server, name="run_cypher", description=CYPHER_HELP)
+    def run_cypher_tool(query: str, max_rows: int = 200) -> object:
         if not 1 <= max_rows <= MAX_ROWS:
-            return dump({"error": f"max_rows must be between 1 and {MAX_ROWS}"})
+            fail(f"max_rows must be between 1 and {MAX_ROWS}")
         try:
             with ctx.open_store() as store:
                 result = run_cypher(store, query, limits=Limits(default_rows=max_rows))
         except CypherError as exc:
-            return dump(exc.as_dict())
-        return dump(result.as_dict())
+            fail(describe(exc))
+        return result.as_dict()
 
-    @server.tool()
-    def get_graph_schema() -> str:
+    @tool(server)
+    def get_graph_schema() -> object:
         """Node labels and relationship types with counts, the (Label)-[TYPE]->(Label)
         patterns that occur, the properties per label, and ready-to-run Cypher examples."""
         with ctx.open_store() as store:
-            return dump(graph_schema(store).as_dict())
+            return graph_schema(store).as_dict()
 
 
-__all__ = ["register"]
+__all__ = ["describe", "register"]

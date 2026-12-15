@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from mcp_helpers import call_json
 
 from codegraph.cli import main
 from codegraph.indexer import index_repository
@@ -216,11 +217,7 @@ async def test_mcp_tools(indexed: Path) -> None:
     } <= names
 
     async def call(name: str, args: dict[str, object]) -> object:
-        result = await server.call_tool(name, args)
-        blocks = getattr(result, "content", None)
-        assert isinstance(blocks, list)
-        payload: object = json.loads("".join(str(getattr(b, "text", "")) for b in blocks))
-        return payload
+        return await call_json(server, name, args)
 
     routes = await call("list_routes", {"framework": "fastapi"})
     assert isinstance(routes, list) and {r["path"] for r in routes} == {

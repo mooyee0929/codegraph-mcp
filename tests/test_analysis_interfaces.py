@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from mcp_helpers import call_json
 
 from codegraph.cli import main
 from codegraph.indexer import index_repository
@@ -53,15 +54,10 @@ def shop(tmp_path: Path) -> Path:
     return target
 
 
-def _text(result: object) -> str:
-    blocks = getattr(result, "content", None)
-    assert isinstance(blocks, list), f"unexpected tool result: {result!r}"
-    return "".join(str(getattr(block, "text", "")) for block in blocks)
-
 
 async def _call(shop: Path, name: str, args: dict[str, object]) -> object:
     server = build_server(shop, tools=frozenset({name}))
-    payload: object = json.loads(_text(await server.call_tool(name, args)))
+    payload: object = await call_json(server, name, args)
     return payload
 
 

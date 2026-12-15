@@ -3,9 +3,10 @@
 Run with ``codegraph-mcp --root /path/to/repo`` (or let it default to the current
 directory). Every tool takes and returns plain JSON so any MCP client can use it.
 
-The core tools live here; feature tools are contributed by the modules in
-:mod:`codegraph.tools`. ``--tools a,b,c`` (or ``CODEGRAPH_TOOLS``) exposes only the
-named tools, which keeps the tool list short for clients that pay per tool schema.
+Tools are contributed by the modules in :mod:`codegraph.tools`, plus the original core
+tools defined here. ``--profile core`` (the default) exposes only the consolidated tools
+in :data:`codegraph.tools.CORE_TOOLS`; ``--profile full`` exposes every tool;
+``--tools a,b,c`` (or ``CODEGRAPH_TOOLS``) exposes exactly the named ones.
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ from typing import Literal, cast
 
 from mcp.server.mcpserver import MCPServer
 
-from codegraph.indexer import index_repository
 from codegraph.queries import (
     PATTERNS,
     answer_side,
@@ -31,9 +31,18 @@ from codegraph.queries import (
 )
 from codegraph.review import GitError, detect_changes, review_context
 from codegraph.store import GraphStore, StoreError
-from codegraph.tools import ToolContext, register_all
-from codegraph.tools import dump as _dump
+from codegraph.tools import (
+    CORE_TOOLS,
+    PROFILES,
+    Profile,
+    ToolContext,
+    fail,
+    register_all,
+    resolve,
+    tool,
+)
 from codegraph.tools import node_summary as _node_summary
+from codegraph.tools.core import index_payload
 from codegraph.watch import AUTO_INDEX_ENV, WATCH_ENV, env_flag, start_background_sync
 
 QueryPattern = Literal[
@@ -48,124 +57,130 @@ QueryPattern = Literal[
 ]
 
 
-def build_server(root: Path, tools: frozenset[str] | None = None) -> MCPServer[None]:
-    """Build the server for ``root``. ``tools`` limits the exposed tools to those names."""
+def build_server(
+    root: Path, tools: frozenset[str] | None = None, profile: Profile = "full"
+) -> MCPServer[None]:
+    """Build the server for ``root``.
+
+    ``profile`` picks the tool set: ``core`` exposes :data:`CORE_TOOLS`, ``full`` every
+    tool. ``tools`` names an exact set instead and overrides ``profile``.
+    """
     root = root.resolve()
     ctx = ToolContext(root=root)
-    server: MCPServer[None] = MCPServer(
-        "codegraph",
-        instructions=(
-            "Structural knowledge of the repository at "
-            f"{root}. Prefer these tools over grep for questions about callers, "
-            "callees, imports, tests and blast radius. Call index_repository first if "
-            "graph_status reports zero files."
-        ),
-    )
+    server: MCPServer[None] = MCPServer("codegraph", instructions=_instructions(root))
 
     def _store() -> GraphStore:
         return ctx.open_store()
 
-    @server.tool()
-    def index_repository_tool(force: bool = False) -> str:
+    @tool(server, read_only=False)
+    def index_repository_tool(force: bool = False) -> object:
         """Index or refresh the repository graph. Incremental unless force=true."""
-        with _store() as store:
-            stats = index_repository(root, store, force=force)
-        return _dump({"summary": stats.summary(), **asdict(stats)})
+        return index_payload(ctx, force)
 
-    @server.tool()
-    def graph_status() -> str:
+    @tool(server)
+    def graph_status() -> object:
         """Row counts and where the database lives."""
         try:
             with _store() as store:
-                return _dump({"db": str(store.db_path), "root": str(root), **store.counts()})
+                return {"db": str(store.db_path), "root": str(root), **store.counts()}
         except StoreError as exc:
-            return _dump({"error": str(exc)})
+            fail(str(exc))
 
-    @server.tool()
-    def search_nodes(query_text: str, limit: int = 20) -> str:
+    @tool(server)
+    def search_nodes(query_text: str, limit: int = 20) -> object:
         """Find functions, classes and modules by name, signature or docstring keyword."""
         with _store() as store:
             hits = store.search_nodes(query_text, limit=limit)
-        return _dump([_node_summary(n) for n in hits])
+        return [_node_summary(n) for n in hits]
 
-    @server.tool()
-    def get_node(target: str) -> str:
+    @tool(server)
+    def get_node(target: str) -> object:
         """Look up one symbol by qname, unique bare name, or path:line."""
         with _store() as store:
-            node = resolve_target(store, target)
-            if node is None:
-                return _dump({"error": f"no node matches {target!r}"})
+            node = resolve(store, target)
             outgoing = [asdict(e) for e in store.edges_from(node.qname)]
             incoming = [asdict(e) for e in store.edges_to(node.qname)]
-        return _dump({**_node_summary(node), "outgoing": outgoing, "incoming": incoming})
+        return {**_node_summary(node), "outgoing": outgoing, "incoming": incoming}
 
-    @server.tool()
-    def query_graph(pattern: QueryPattern, target: str) -> str:
+    @tool(server)
+    def query_graph(pattern: QueryPattern, target: str) -> object:
         """Trace one relationship. Patterns: callers_of, callees_of, imports_of, imported_by,
         tests_for, subclasses_of, defines, defined_in."""
         with _store() as store:
             edges = query(store, pattern, target)
+            if not edges and resolve_target(store, target) is None:
+                resolve(store, target)
             side = answer_side(pattern)
             names = sorted({e.src if side == "src" else e.dst for e in edges})
             details = [asdict(e) for e in edges]
-        return _dump({"pattern": pattern, "target": target, "results": names, "edges": details})
+        return {"pattern": pattern, "target": target, "results": names, "edges": details}
 
-    @server.tool()
-    def get_impact_radius(target: str, depth: int = 3) -> str:
+    @tool(server)
+    def get_impact_radius(target: str, depth: int = 3) -> object:
         """Blast radius of changing a symbol: direct and transitive callers, importers, tests."""
         with _store() as store:
+            resolve(store, target)
             report = impact_radius(store, target, depth=depth)
         if report is None:
-            return _dump({"error": f"no node matches {target!r}"})
-        return _dump({**asdict(report), "total_affected": report.total_affected})
+            fail(f"no node matches {target!r}")
+        return {**asdict(report), "total_affected": report.total_affected}
 
-    @server.tool()
-    def detect_changes_tool(base: str | None = None) -> str:
+    @tool(server)
+    def detect_changes_tool(base: str | None = None) -> object:
         """Risk-ranked symbols touched by the current diff (working tree vs HEAD, or
         base..HEAD when base is given)."""
         with _store() as store:
             try:
                 changed = detect_changes(store, root, base)
             except GitError as exc:
-                return _dump({"error": str(exc)})
-        return _dump(
-            [
-                {
-                    **_node_summary(c.node),
-                    "changed_lines": list(c.changed_lines),
-                    "fan_in": c.fan_in,
-                    "fan_out": c.fan_out,
-                    "covering_tests": list(c.covering_tests),
-                    "risk": c.risk,
-                    "reasons": list(c.reasons),
-                }
-                for c in changed
-            ]
-        )
+                fail(str(exc))
+        return [
+            {
+                **_node_summary(c.node),
+                "changed_lines": list(c.changed_lines),
+                "fan_in": c.fan_in,
+                "fan_out": c.fan_out,
+                "covering_tests": list(c.covering_tests),
+                "risk": c.risk,
+                "reasons": list(c.reasons),
+            }
+            for c in changed
+        ]
 
-    @server.tool()
-    def get_review_context(qnames: list[str], context_lines: int = 2) -> str:
+    @tool(server)
+    def get_review_context(qnames: list[str], context_lines: int = 2) -> object:
         """Source snippets plus callers and tests for the given symbols."""
         with _store() as store:
-            snippets = review_context(store, root, qnames, context_lines=context_lines)
-        return _dump(snippets)
+            return review_context(store, root, qnames, context_lines=context_lines)
 
-    @server.tool()
-    def get_architecture_overview(top: int = 10) -> str:
+    @tool(server)
+    def get_architecture_overview(top: int = 10) -> object:
         """Languages, top-level packages, hub functions, entry points and external deps."""
         with _store() as store:
-            return _dump(architecture_overview(store, top=top))
+            return architecture_overview(store, top=top)
 
-    @server.tool()
-    def find_dead_code(limit: int = 50) -> str:
+    @tool(server)
+    def find_dead_code(limit: int = 50) -> object:
         """Callables with no callers, tests or subclasses. Candidates, not verdicts."""
         with _store() as store:
-            return _dump([_node_summary(n) for n in dead_code(store)[:limit]])
+            return [_node_summary(n) for n in dead_code(store)[:limit]]
 
     register_all(server, ctx)
-    if tools is not None:
-        _restrict_tools(server, tools)
+    allowed = tools if tools is not None else (CORE_TOOLS if profile == "core" else None)
+    if allowed is not None:
+        _restrict_tools(server, allowed)
     return server
+
+
+def _instructions(root: Path) -> str:
+    return (
+        f"Structural knowledge of the repository at {root}. Prefer these tools over grep "
+        "and reading whole files for questions about callers, callees, imports, tests, "
+        "routes and blast radius: answers carry exact path:line locations. Symbols can be "
+        "named by full qname, unique bare name, suffix (Invoice.total) or path:line; an "
+        "ambiguous name fails with the candidate qnames to retry with. Call "
+        "index_repository first if graph_status reports zero files."
+    )
 
 
 def _registered_tool_names(server: MCPServer[None]) -> set[str]:
@@ -205,9 +220,16 @@ def main(argv: list[str] | None = None) -> int:
         default="stdio",
     )
     parser.add_argument(
+        "--profile",
+        choices=PROFILES,
+        default=os.environ.get("CODEGRAPH_PROFILE", "core"),
+        help="core: about a dozen tools covering most jobs (default); full: every tool "
+        "(env CODEGRAPH_PROFILE)",
+    )
+    parser.add_argument(
         "--tools",
         default=os.environ.get("CODEGRAPH_TOOLS"),
-        help="comma-separated tool names to expose (default: all; env CODEGRAPH_TOOLS)",
+        help="comma-separated tool names to expose; overrides --profile (env CODEGRAPH_TOOLS)",
     )
     parser.add_argument(
         "--watch",
@@ -227,7 +249,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"not a directory: {args.root}", file=sys.stderr)
         return 2
     try:
-        server = build_server(args.root, tools=parse_tool_filter(args.tools))
+        server = build_server(
+            args.root, tools=parse_tool_filter(args.tools), profile=args.profile
+        )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2

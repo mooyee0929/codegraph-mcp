@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from mcp_helpers import call_json
 
 from codegraph.cli import main
 from codegraph.search import embeddings
@@ -27,15 +28,10 @@ class WordEncoder:
         return [[float("invoice" in t.lower()), float("handler" in t.lower()), 0.1] for t in texts]
 
 
-def _text(result: object) -> str:
-    blocks = getattr(result, "content", None)
-    assert isinstance(blocks, list), f"unexpected tool result: {result!r}"
-    return "".join(str(getattr(block, "text", "")) for block in blocks)
-
 
 async def _call(repo: Path, name: str, args: dict[str, object]) -> dict[str, object]:
     server = build_server(repo)
-    payload = json.loads(_text(await server.call_tool(name, args)))
+    payload = await call_json(server, name, args)
     assert isinstance(payload, dict)
     return payload
 
@@ -82,7 +78,7 @@ async def test_get_code_snippet_tool(indexed: Path) -> None:
     assert snippet["qname"] == "pkg.billing.Invoice.total"
     assert "return self.rate() * 2" in str(snippet["source"])
     missing = await _call(indexed, "get_code_snippet", {"target": "nothing_like_this"})
-    assert "matches no symbol" in str(missing["error"]) and missing["candidates"] == []
+    assert "matches no symbol" in str(missing["error"]) and "candidates" not in missing["error"]
     bad = await _call(indexed, "get_code_snippet", {"target": "charge", "context": -1})
     assert "context" in str(bad["error"])
 
@@ -141,7 +137,7 @@ async def test_find_related_tool(indexed: Path) -> None:
     assert result["target"] == "pkg.billing.charge"
     assert isinstance(result["results"], list)
     missing = await _call(indexed, "find_related", {"target": "nope_nope"})
-    assert "error" in missing and missing["candidates"] == []
+    assert "error" in missing and "candidates" not in missing["error"]
     bad = await _call(indexed, "find_related", {"target": "charge", "limit": 0})
     assert "limit" in str(bad["error"])
 

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from mcp_helpers import call_json
 
 from codegraph.cli import main
 from codegraph.commands.query import format_table
@@ -113,38 +114,21 @@ async def test_mcp_cypher_tools(repo: Path) -> None:
     assert {"run_cypher", "get_graph_schema"} <= names
     await server.call_tool("index_repository_tool", {})
 
-    result = json.loads(
-        _text(
-            await server.call_tool(
-                "run_cypher",
-                {"query": "MATCH (m:Module) RETURN count(*) AS modules"},
-            )
-        )
-    )
+    result = await call_json(server, "run_cypher",
+                {"query": "MATCH (m:Module) RETURN count(*) AS modules"},)
     assert result["rows"] == [[8]]
 
-    error = json.loads(
-        _text(await server.call_tool("run_cypher", {"query": "MATCH (n) SET n.x = 1 RETURN n"}))
-    )
+    error = await call_json(server, "run_cypher", {"query": "MATCH (n) SET n.x = 1 RETURN n"})
     assert "read-only" in error["error"]
-    assert error["position"] == len("MATCH (n) ")
-    assert error["column"] == 11
+    assert "(line 1, column 11)" in error["error"]
+    assert "^" in error["error"]
 
-    capped = json.loads(
-        _text(await server.call_tool("run_cypher", {"query": "MATCH (n) RETURN n", "max_rows": 3}))
-    )
+    capped = await call_json(server, "run_cypher", {"query": "MATCH (n) RETURN n", "max_rows": 3})
     assert capped["row_count"] == 3 and capped["truncated"] is True
-    bad = json.loads(
-        _text(await server.call_tool("run_cypher", {"query": "MATCH (n) RETURN n", "max_rows": 0}))
-    )
+    bad = await call_json(server, "run_cypher", {"query": "MATCH (n) RETURN n", "max_rows": 0})
     assert "max_rows" in bad["error"]
 
-    schema = json.loads(_text(await server.call_tool("get_graph_schema", {})))
+    schema = await call_json(server, "get_graph_schema", {})
     assert schema["node_labels"]["Function"] == 7
     assert any(p["pattern"] == "(Class)-[:INHERITS]->(Class)" for p in schema["patterns"])
 
-
-def _text(result: object) -> str:
-    blocks = getattr(result, "content", None)
-    assert isinstance(blocks, list), f"unexpected tool result: {result!r}"
-    return "".join(str(getattr(block, "text", "")) for block in blocks)
